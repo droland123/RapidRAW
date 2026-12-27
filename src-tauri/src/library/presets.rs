@@ -3,6 +3,7 @@ use crate::app::settings::load_settings;
 use crate::app::state::AppState;
 use crate::decode::formats::is_raw_file;
 use crate::library::file_ops::write_file_atomic;
+use crate::library::lightroom_look;
 use crate::library::preset_converter;
 use crate::library::sidecars::parse_virtual_path;
 use crate::masks::generation::{
@@ -607,7 +608,7 @@ fn read_preset_file_to_string(file_path: &str) -> Result<String, String> {
     fs::read_to_string(file_path).map_err(|e| e.to_string())
 }
 
-fn parse_preset_file(file_path: &str) -> Result<Vec<PresetItem>, String> {
+fn parse_preset_file(file_path: &str, app_handle: &AppHandle) -> Result<Vec<PresetItem>, String> {
     let lower_path = preset_file_display_name(file_path).to_lowercase();
     let content = read_preset_file_to_string(file_path)
         .map_err(|e| format!("Failed to read preset file: {}", e))?;
@@ -638,7 +639,8 @@ fn parse_preset_file(file_path: &str) -> Result<Vec<PresetItem>, String> {
         content
     };
 
-    let converted_preset = preset_converter::convert_xmp_to_preset(&xmp_content)?;
+    let mut converted_preset = preset_converter::convert_xmp_to_preset(&xmp_content)?;
+    lightroom_look::attach_lightroom_look(&xmp_content, &mut converted_preset, app_handle)?;
     Ok(vec![PresetItem::Preset(converted_preset)])
 }
 
@@ -683,7 +685,7 @@ fn import_preset_file_into_library(
     file_path: &str,
     app_handle: AppHandle,
 ) -> Result<Vec<PresetItem>, String> {
-    let imported = parse_preset_file(file_path)?;
+    let imported = parse_preset_file(file_path, &app_handle)?;
 
     let mut current_presets = load_presets(app_handle.clone())?;
     let mut taken_names = collect_top_level_preset_names(&current_presets);
@@ -721,7 +723,7 @@ pub fn handle_import_presets_from_files(
     let mut library_changed = false;
 
     for file_path in &file_paths {
-        match parse_preset_file(file_path) {
+        match parse_preset_file(file_path, &app_handle) {
             Ok(imported) => {
                 library_changed |= !imported.is_empty();
                 merge_imported_items(&mut current_presets, &mut taken_names, imported);
