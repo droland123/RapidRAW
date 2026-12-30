@@ -353,7 +353,7 @@ impl LookTable {
             (0, 0, 0.0)
         };
 
-        let at = |vi: usize, hi: usize, si: usize| self.entries[(hi * sd + si) * vd + vi];
+        let at = |vi: usize, hi: usize, si: usize| self.entries[vi * hd * sd + hi * sd + si];
         let mut out = [0.0; 3];
         for (vi, wv) in [(v0, 1.0 - vf), (v1, vf)] {
             for (hi, wh) in [(h0, 1.0 - hf), (h1, hf)] {
@@ -387,7 +387,7 @@ impl LookTable {
         } else {
             value
         };
-        let [hue_shift, sat_scale, val_scale] = self.lookup(hue, sat, encoded_value);
+        let [sat_scale, val_scale, hue_shift] = self.lookup(hue, sat, encoded_value);
         let hue = (hue + hue_shift * 6.0 / 360.0) / 6.0;
         let sat = (sat * sat_scale).clamp(0.0, 1.0);
         let value = if self.srgb_value_encoding {
