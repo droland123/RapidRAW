@@ -353,7 +353,7 @@ impl LookTable {
             (0, 0, 0.0)
         };
 
-        let at = |vi: usize, hi: usize, si: usize| self.entries[vi * hd * sd + hi * sd + si];
+        let at = |vi: usize, hi: usize, si: usize| self.entries[(hi * sd + si) * vd + vi];
         let mut out = [0.0; 3];
         for (vi, wv) in [(v0, 1.0 - vf), (v1, vf)] {
             for (hi, wh) in [(h0, 1.0 - hf), (h1, hf)] {
