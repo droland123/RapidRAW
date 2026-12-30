@@ -67,7 +67,7 @@ const ADOBE_RGB: RgbSpace = RgbSpace {
     white: WHITE_D65,
 };
 
-const PRO_PHOTO_RGB: RgbSpace = RgbSpace {
+pub const PRO_PHOTO_RGB: RgbSpace = RgbSpace {
     primaries: [
         DVec2::new(0.734699, 0.265301),
         DVec2::new(0.159597, 0.840403),

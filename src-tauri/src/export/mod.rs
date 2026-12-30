@@ -1130,7 +1130,7 @@ pub async fn run_headless_export(
         color_space: session.color_space,
         hdr: session.hdr,
         hdr_headroom: session.hdr_headroom,
-        resize: None,
+        resize: session.resize.clone(),
         border: None,
         pad: None,
         keep_metadata: session.keep_metadata,

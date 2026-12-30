@@ -207,20 +207,29 @@ fn illuminant_color_matrix(raw_image: &RawImage, illuminant: Illuminant) -> Opti
 struct CameraToWorking {
     matrix: [[f32; 4]; 3],
     compression: [Option<GamutCompression>; 3],
+    dcp: Option<crate::decode::dcp::DcpProfile>,
 }
 
 impl CameraToWorking {
     fn new(raw_image: &RawImage) -> Option<Self> {
-        let color_matrix = as_shot_color(raw_image)
+        let mut dcp = crate::decode::dcp::DcpProfile::load();
+        let neutral = camera_neutral(raw_image);
+        let mut color_matrix = as_shot_color(raw_image)
             .map(|(_, color_matrix)| color_matrix)
             .or_else(|| primary_color_matrix(raw_image).cloned())?;
-        if color_matrix.len() % 3 != 0 || color_matrix.len() > 12 {
-            return None;
+        let mut rt_primaries = Vec::new();
+        if let Some(profile) = dcp.as_mut() {
+            if let Some(prophoto) = profile.rt_camera_to_prophoto(&neutral) {
+                rt_primaries = (0..3).map(|column| prophoto.col(column).as_vec3().to_array()).collect();
+            } else {
+                color_matrix = profile.matrix_input.clone();
+            }
         }
-        let primaries = crate::decode::white_balance::camera_to_working(
-            &color_matrix,
-            &camera_neutral(raw_image),
-        )?;
+        let primaries = if rt_primaries.is_empty() {
+            crate::decode::white_balance::camera_to_working(&color_matrix, &neutral)?
+        } else {
+            rt_primaries
+        };
 
         let mut matrix = [[0.0f32; 4]; 3];
         for (channel, primary) in primaries.iter().enumerate() {
@@ -229,9 +238,11 @@ impl CameraToWorking {
             }
         }
 
+        let rt = dcp.as_ref().map(|profile| profile.rt_enabled()).unwrap_or(false);
         Some(Self {
             matrix,
-            compression: gamut_limits(&primaries).map(GamutCompression::new),
+            compression: if rt { [None; 3] } else { gamut_limits(&primaries).map(GamutCompression::new) },
+            dcp,
         })
     }
 
@@ -240,7 +251,23 @@ impl CameraToWorking {
         let rgb = self
             .matrix
             .map(|row| row.iter().zip(camera).map(|(m, c)| m * c).sum::<f32>());
-        fit_gamut(rgb, &self.compression)
+        let rgb = fit_gamut(rgb, &self.compression);
+        match &self.dcp {
+            Some(dcp) => {
+                let rgb = dcp.apply(rgb);
+                if dcp.rt_enabled() { dcp.rt_to_working(rgb) } else { rgb }
+            }
+            None => rgb,
+        }
+    }
+
+    fn apply_profile(&self, image: &mut image::Rgb32FImage) {
+        let Some(dcp) = &self.dcp else { return };
+        for pixel in image.pixels_mut() {
+            let rgb = dcp.apply([pixel[0], pixel[1], pixel[2]]);
+            let rgb = if dcp.rt_enabled() { dcp.rt_to_working(rgb) } else { rgb };
+            *pixel = image::Rgb(rgb);
+        }
     }
 
     fn camera(&self, wb: [f32; 3], clamp_limit: f32) -> Camera {
@@ -354,7 +381,7 @@ pub fn develop_raw_image(
             })
         };
         let mut camera_match = None;
-        let (radius, image) = if fast_demosaic {
+        let (radius, mut image) = if fast_demosaic {
             let (data, stride, crop) = binned();
             check_cancel()?;
             let image = rayon::in_place_scope(|scope| {
@@ -389,6 +416,7 @@ pub fn develop_raw_image(
             radius,
             camera: Some(camera.matrix),
         };
+        camera_to_working.apply_profile(&mut image);
         return Ok(Developed {
             image: DynamicImage::ImageRgb32F(image),
             capture,

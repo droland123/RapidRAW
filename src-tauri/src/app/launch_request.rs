@@ -1,6 +1,8 @@
 use crate::app::state::AppState;
 use crate::decode::formats::is_supported_media_file;
-use crate::export::settings::{ConflictAction, OriginalExportOptions, TiffBitDepth};
+use crate::export::settings::{
+    ConflictAction, OriginalExportOptions, ResizeMode, ResizeOptions, TiffBitDepth,
+};
 use crate::render::color_space::OutputColorSpace;
 use serde::{Deserialize, Serialize};
 use std::cell::LazyCell;
@@ -36,6 +38,7 @@ pub struct HeadlessExportSession {
     pub adjustments_override: Option<String>,
     pub export_original: Option<OriginalExportOptions>,
     pub on_conflict: Option<ConflictAction>,
+    pub resize: Option<ResizeOptions>,
 }
 
 #[derive(Clone, Debug)]
@@ -97,6 +100,7 @@ pub fn parse_launch_args(args: &[String]) -> LaunchRequest {
         let mut original_crop = true;
         let mut original_keep_exposure = false;
         let mut on_conflict = None;
+        let mut resize = None;
 
         if let Some(src) = iter.next()
             && !src.starts_with('-')
@@ -193,6 +197,54 @@ pub fn parse_launch_args(args: &[String]) -> LaunchRequest {
                         adjustments_override = Some(adj.clone());
                     }
                 }
+                "--resize-long-edge" => {
+                    let Some(value) = iter.next() else {
+                        return LaunchRequest::InvalidHeadless(
+                            "Missing value for --resize-long-edge; expected a pixel width."
+                                .to_string(),
+                        );
+                    };
+                    let Ok(value) = value.parse::<u32>() else {
+                        return LaunchRequest::InvalidHeadless(format!(
+                            "Invalid resize long edge '{}'; expected a positive integer.",
+                            value
+                        ));
+                    };
+                    if value == 0 {
+                        return LaunchRequest::InvalidHeadless(
+                            "Invalid resize long edge '0'; expected a positive integer.".to_string(),
+                        );
+                    }
+                    resize = Some(ResizeOptions {
+                        mode: ResizeMode::LongEdge,
+                        value,
+                        dont_enlarge: true,
+                    });
+                }
+                "--resize-width" => {
+                    let Some(value) = iter.next() else {
+                        return LaunchRequest::InvalidHeadless(
+                            "Missing value for --resize-width; expected a pixel width."
+                                .to_string(),
+                        );
+                    };
+                    let Ok(value) = value.parse::<u32>() else {
+                        return LaunchRequest::InvalidHeadless(format!(
+                            "Invalid resize width '{}'; expected a positive integer.",
+                            value
+                        ));
+                    };
+                    if value == 0 {
+                        return LaunchRequest::InvalidHeadless(
+                            "Invalid resize width '0'; expected a positive integer.".to_string(),
+                        );
+                    }
+                    resize = Some(ResizeOptions {
+                        mode: ResizeMode::Width,
+                        value,
+                        dont_enlarge: true,
+                    });
+                }
                 "--on-conflict" => {
                     const EXPECTED: &str = "keep-both, overwrite, overwrite-if-changed or skip";
                     let Some(value) = iter.next() else {
@@ -236,6 +288,7 @@ pub fn parse_launch_args(args: &[String]) -> LaunchRequest {
                 keep_exposure: original_keep_exposure,
             }),
             on_conflict,
+            resize,
         });
     }
 

@@ -1739,6 +1739,14 @@ fn camera_transform(scene: vec3<f32>) -> vec3<f32> {
     return select(linear_to_srgb_extended(extended), display, c <= vec3<f32>(knee));
 }
 
+fn lightroom_scene_shoulder(c: vec3<f32>) -> vec3<f32> {
+    let start: f32 = 0.80;
+    let range: f32 = 0.18;
+    let excess = max(c - vec3<f32>(start), vec3<f32>(0.0));
+    let rolled = vec3<f32>(start) + range * (vec3<f32>(1.0) - exp(-excess / range));
+    return select(c, rolled, c > vec3<f32>(start));
+}
+
 fn display_transform(c: vec3<f32>) -> vec3<f32> {
     if (camera_matched()) {
         return camera_transform(c);
@@ -1748,7 +1756,11 @@ fn display_transform(c: vec3<f32>) -> vec3<f32> {
     }
     let headroom = adjustments.global.hdr_headroom;
     if (adjustments.global.is_raw_image == 1u) {
-        let display = basic_raw_curve(c);
+        var scene = c;
+        if (adjustments.global.lightroom_compatibility > 0.5) {
+            scene = lightroom_scene_shoulder(c);
+        }
+        let display = basic_raw_curve(scene);
         if (headroom <= 1.0) {
             return display;
         }
@@ -1919,9 +1931,14 @@ fn lightroom_compat_extended_curve(val: f32, ch: u32) -> f32 {
 fn apply_lightroom_compatibility(color: vec3<f32>) -> vec3<f32> {
     let display = clamp(color, vec3<f32>(0.0), vec3<f32>(adjustments.global.display_peak));
     let srgb = working_to_extended_srgb(srgb_to_linear(display));
-    let r = lightroom_compat_extended_curve(srgb.r, 0u);
-    let g = lightroom_compat_extended_curve(srgb.g, 1u);
-    let b = lightroom_compat_extended_curve(srgb.b, 2u);
+    var r = lightroom_compat_extended_curve(srgb.r, 0u);
+    var g = lightroom_compat_extended_curve(srgb.g, 1u);
+    var b = lightroom_compat_extended_curve(srgb.b, 2u);
+    let luma = dot(vec3<f32>(r, g, b), vec3<f32>(0.2126, 0.7152, 0.0722));
+    let highlight = smoothstep(0.80, 1.0, luma);
+    r = clamp(r + highlight * (0.939 * (r - 1.0) + 0.128 * (luma - r)), 0.0, 1.0);
+    g = clamp(g + highlight * (0.576 * (g - 1.0) + 2.366 * (luma - g)), 0.0, 1.0);
+    b = clamp(b + highlight * (0.840 * (b - 1.0) + 1.124 * (luma - b)), 0.0, 1.0);
     return display_encode(extended_srgb_to_working(vec3<f32>(r, g, b)));
 }
 
