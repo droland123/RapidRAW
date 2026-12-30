@@ -194,3 +194,52 @@ Retesting the experimental raw-stage DCP modes after the Codex review fixes chan
 The `rt` path improved from 7.493 to 2.3661 following the D65→D50 and dual-HueSatMap fixes, but remains worse than compatibility ON (1.8204). `rt` with compatibility OFF is 10.3332, and forcing the AgX override is 5.9849, so the result is not caused by a tonemapper mismatch. One remaining RT capture-matrix path was fixed (`camera_to_working.capture_matrix()` used for `Capture.camera`); the change is committed as `b7be8250`.
 
 Global slider checks against the clean baseline (all applied uniformly to the five images) did not produce a robust improvement: one-variable changes regressed the mean (`saturation -8`: 2.2184, `temperature +2`: 1.8698, `whites -8`: 1.9085, `vibrance +3`: 1.9823), while a combined diagnostic candidate reached 1.6983 but made images 15 and 22 worse, so it is not promoted. Per-image optimizer passes still reach roughly 0.94–2.00 MAE but remain image-dependent and are diagnostic only.
+
+## 30 December — external research: missing variables
+
+Question reviewed: are there additional variables not implemented in RapidRAW that account for the remaining distinction? Sources: the DNG 1.7.1 specification, Adobe's highlight-recovery white paper, Adobe's lens-profile support page, Adobe's Enhance/Raw Details page, the Lightroom RGB space article, and an Adobe Community resampling thread, cross-checked against the five proof XMP files and the current RapidRAW source.
+
+### What Lightroom does that the proof test reflects
+
+- **Adobe Standard profile stage.** The Lightroom XMP names `CameraProfile="Adobe Standard"`. The Sony ILCE-7M3 Adobe Standard DCP contains dual ColorMatrix/ForwardMatrix sets, a 90×30×1 ProfileHueSatMap, and a 36×8×16 ProfileLookTable. DNG specifies that the HueSatMap is applied after camera colours are converted to XYZ D50 and then linear ProPhoto/RIMM RGB, and that the ProfileLookTable is applied later in the pipe, after exposure compensation and before the tone curve; ForwardMatrix is interpolated from the calibration illuminants. Lightroom applies that profile before the compatibility-layer stage RapidRAW emulates `[1]`.
+- **Built-in lateral chromatic aberration.** Adobe documents automatic built-in lens correction for several camera families, and the Lightroom proof XMP records `aux:LateralChromaticAberrationCorrectionAlreadyApplied="True"` even though `crs:LensProfileEnable="0"`, `crs:AutoLateralCA="0"`, and distortion/vignette correction tags are absent `[3]`.
+- **Working space.** Lightroom's internal processing space uses ProPhoto RGB primaries with a linear (1.0) gamma, not ProPhoto's normal 1.8 gamma; the sRGB-TRC "Melissa RGB" space is the display/histogram encoding `[5]`. RapidRAW's working space is linear Rec.2020.
+- **Highlight recovery and process rendering.** Adobe's white paper states that Camera Raw uses unclipped channels when one or two channels clip instead of stopping at the clipped value `[2]`. The proof XMP uses `ProcessVersion="15.4"`; Adobe does not publish the complete current-process rendering or highlight-recovery formulas.
+- **Demosaic and detail.** RapidRAW uses RCD for Bayer files (Markesteijn for X-Trans). The DNG specification leaves demosaic reader-specific, noting that ChromaBlurRadius defaults are optimized for the reader's own demosaic `[1]`. Adobe's documented raw-detail enhancement (Raw Details, formerly Enhance Details) is an optional machine-learning feature, not a published description of Lightroom's standard demosaic `[4]`.
+- **Export resampling.** Lightroom/ACR uses an adaptive hybrid bicubic resampler whose parameters vary with the size ratio; the Adobe Community description says it interpolates between bicubic and bicubic sharper for downsampling `[6]`. RapidRAW's `--resize-width` path uses Lanczos3.
+
+### Missing or incomplete variables
+
+| Variable | State in RapidRAW | Evidence / measured effect | Verdict |
+|---|---|---|---|
+| Adobe Standard profile (HSM, LookTable, dual-illuminant matrices) with correct stage order | Compatibility path substitutes fitted curves; DCP path is incomplete: `full` uses inferred ForwardMatrix2 only and applies LookTable before baseline exposure; `rt` mixes the matrices but is experimental | DNG ordering `[1]`; parsed DCP; DCP-mode retest: `full` 3.8465, `rt` 2.3661 vs compatibility 1.8204 | Incomplete, likely affects hue/saturation; causality not isolated |
+| Lightroom's automatic lateral CA from the Sony built-in profile | Not enabled in the neutral baseline; full auto lens correction is much worse | TCA-only on all five: mean MAE 1.8204→1.7683, within-10 96.203→98.757, exact 1.697→1.788; every image improves | Verified missing variable; adopt TCA-only, not full correction |
+| Adaptive bicubic export resize | Lanczos3 (RapidRAW path) | Image 03: RR direct 1.4771; full-res then Lanczos 1.4835, bilinear 1.319, bicubic 1.3402, nearest 2.9531 | Verified on 03; likely ~0.1–0.2 MAE on this comparison; implement and test all five |
+| Linear ProPhoto/RIMM working space | Linear Rec.2020 | External space documented `[5]`; no ablation yet | Unverified; test because hue residuals are in cyan/blue/green |
+| Adobe standard demosaic | RCD | Demosaic is reader-specific `[1]`; optional Raw Details is separate `[4]` | Unverified; likely small after 3× downscale, but nonzero at edges |
+| Adobe highlight recovery and ProcessVersion 15.4 rendering | Fixed compatibility curves, `rawHighlightCompression=2.5`, shoulder 0.17 | Highlight use of unclipped channels `[2]`; residual is concentrated in highlights | Unverified; test with synthetic ramps and ablations |
+| As-shot white-balance interpretation / dual-illuminant neutral | Raw-derived neutral; DCP dual-illuminant blend only in `rt` | XMP `Temperature=3250`, `Tint=+4`, `WhiteBalance=As Shot`; profile has illuminants 17/21 | Unverified; test separately from exposure/profile |
+| DNG-only ProfileGainTableMap, ProfileToneCurve, opcodes | Not all staged | DNG specifies them `[1]`, but the Sony Adobe Standard DCP has no ProfileToneCurve or gain map and the input is ARW | Not an explanation for these five; relevant only for DNG inputs |
+
+### Ruled out for this baseline
+
+Both exports are 8-bit sRGB with embedded sRGB profiles (the ICC byte lengths differ, but both descriptions are sRGB); dimensions match. Lightroom XMP has `Sharpness=0`, `ColorNoiseReduction=0`, `LuminanceSmoothing=0`, `Clarity2012=0`, `Texture=0`, `Dehaze=0`, `GrainAmount=0`, and `PostCropVignetteAmount=0`; output sharpening is not set. Lightroom did not apply distortion or vignetting to these samples, only lateral CA `[3]`. The Sony DCP has no ProfileToneCurve or ProfileGainTableMap, so those DNG stages are not the missing term here.
+
+### Controlled next tests
+
+1. Adopt TCA-only for the neutral compatibility baseline (measured gain already: 1.8204→1.7683 mean; exact 1.697→1.788).
+2. Replace Lanczos3 at export with a Lightroom-like adaptive bicubic (interpolate bicubic/bicubic sharper for downsampling), test linear vs gamma-encoded sampling, and rerun all five images; isolate this before refitting colour.
+3. Complete Adobe Standard DCP staging: interpolate ForwardMatrix1/2 by the dual-illuminant mix, move LookTable after baseline exposure and before tone, then compare `full` against the compatibility path; ablate each stage.
+4. Test a linear ProPhoto/RIMM working-space path in the compatibility shader and re-check hue-bin error (currently strongest at 150–180° and 270–330°).
+5. Test highlight recovery separately using synthetic ramps and holdout images before attributing the highlight residual to the profile.
+6. Test as-shot neutral/dual-illuminant white balance separately; do not mix it with exposure changes.
+7. Only if the residual persists after 1–6, evaluate an alternative demosaic; Adobe's standard demosaic remains undocumented, so pixel-exact parity may require a tolerance-based criterion rather than exact 8-bit equality.
+
+## Sources
+
+[1] https://download.adobe.com/pub/adobe/dng/DNG_Spec_1_7_1_0.pdf — Digital Negative (DNG) Specification 1.7.1.0
+[2] https://www.adobe.com/digitalimag/pdfs/highlight_recovery.pdf — Highlight Recovery in Camera Raw
+[3] https://helpx.adobe.com/x-productkb/multi/lens-profile-support.html — Work with lens profiles in Photoshop, Lightroom, and Camera Raw
+[4] https://helpx.adobe.com/lightroom-classic/desktop/process-and-develop-photos/enhance-details.html — Improve image quality using Enhance
+[5] https://ptgmedia.pearsoncmg.com/imprint_downloads/peachpit/peachpit/lightroom4/pdf_files/LightroomRGB_Space.pdf — The Lightroom RGB space (The Adobe Photoshop Lightroom Book)
+[6] https://community.adobe.com/questions-675/which-resampling-algorithm-does-lightroom-964716 — Which resampling algorithm does Lightroom use? (Adobe Community)
