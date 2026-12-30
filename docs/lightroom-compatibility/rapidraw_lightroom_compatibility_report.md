@@ -213,7 +213,7 @@ Question reviewed: are there additional variables not implemented in RapidRAW th
 | Variable | State in RapidRAW | Evidence / measured effect | Verdict |
 |---|---|---|---|
 | Adobe Standard profile (HSM, LookTable, dual-illuminant matrices) with correct stage order | Compatibility path substitutes fitted curves; DCP path is incomplete: `full` uses inferred ForwardMatrix2 only and applies LookTable before baseline exposure; `rt` mixes the matrices but is experimental | DNG ordering `[1]`; parsed DCP; DCP-mode retest: `full` 3.8465, `rt` 2.3661 vs compatibility 1.8204 | Incomplete, likely affects hue/saturation; causality not isolated |
-| Lightroom's automatic lateral CA from the Sony built-in profile | Not enabled in the neutral baseline; full auto lens correction is much worse | TCA-only on all five: mean MAE 1.8204→1.7683, within-10 96.203→98.757, exact 1.697→1.788; every image improves | Verified missing variable; adopt TCA-only, not full correction |
+| Lightroom's automatic lateral CA from the Sony built-in profile | Not enabled in the neutral baseline; full auto lens correction is much worse | TCA-only on all five: mean MAE 1.8204→1.7683, within-10 96.203→96.416, exact 1.697→1.787; every image improves | Verified missing variable; adopt TCA-only, not full correction |
 | Adaptive bicubic export resize | Lanczos3 (RapidRAW path) | Image 03: RR direct 1.4771; full-res then Lanczos 1.4835, bilinear 1.319, bicubic 1.3402, nearest 2.9531 | Verified on 03; likely ~0.1–0.2 MAE on this comparison; implement and test all five |
 | Linear ProPhoto/RIMM working space | Linear Rec.2020 | External space documented `[5]`; no ablation yet | Unverified; test because hue residuals are in cyan/blue/green |
 | Adobe standard demosaic | RCD | Demosaic is reader-specific `[1]`; optional Raw Details is separate `[4]` | Unverified; likely small after 3× downscale, but nonzero at edges |
@@ -227,13 +227,24 @@ Both exports are 8-bit sRGB with embedded sRGB profiles (the ICC byte lengths di
 
 ### Controlled next tests
 
-1. Adopt TCA-only for the neutral compatibility baseline (measured gain already: 1.8204→1.7683 mean; exact 1.697→1.788).
+1. Adopt TCA-only for the neutral compatibility baseline (measured gain already: 1.8204→1.7683 mean; exact 1.697→1.787).
 2. Replace Lanczos3 at export with a Lightroom-like adaptive bicubic (interpolate bicubic/bicubic sharper for downsampling), test linear vs gamma-encoded sampling, and rerun all five images; isolate this before refitting colour.
 3. Complete Adobe Standard DCP staging: interpolate ForwardMatrix1/2 by the dual-illuminant mix, move LookTable after baseline exposure and before tone, then compare `full` against the compatibility path; ablate each stage.
 4. Test a linear ProPhoto/RIMM working-space path in the compatibility shader and re-check hue-bin error (currently strongest at 150–180° and 270–330°).
 5. Test highlight recovery separately using synthetic ramps and holdout images before attributing the highlight residual to the profile.
 6. Test as-shot neutral/dual-illuminant white balance separately; do not mix it with exposure changes.
 7. Only if the residual persists after 1–6, evaluate an alternative demosaic; Adobe's standard demosaic remains undocumented, so pixel-exact parity may require a tolerance-based criterion rather than exact 8-bit equality.
+
+## 30 December — first controlled experiment round
+
+The plan in `experiment-plan.md` was started as single-variable ablations against the fixed clean baseline. Detailed tables, artifacts and gate decisions are in `experiment-results.md`.
+
+- **E2 (TCA-only):** mean MAE 1.8204→1.7683, exact 1.697→1.787%, within-10 96.203→96.416%; all five images improve. Controls (TCA-off repeat, anchor) are pixel-identical. TCA-only passed and is the accepted neutral setting for later rounds.
+- **E3 (resampling):** offline same-library bicubic improves on Lanczos by 0.0553 MAE (TCA off) and 0.0486 (TCA on), but direct output differs from offline output by 0.11–0.16 MAE, so only the direct Rust filter hook is authoritative. Direct RapidRAW CatmullRom gives 1.7202 mean MAE, 1.922% exact, 96.455% within-10 vs Lanczos3 1.7683 / 1.787 / 96.416; all five images improve. CatmullRom is a production candidate but is on hold pending edge-spread, border and 16-bit diagnostics.
+- **E5 negative control:** `rawHighlightCompression` 0 vs 2.5 is pixel-identical on all five images; the setting is unused on this path and cannot support a recovery claim.
+- **E1 (DCP order):** moving the baseline gain before `ProfileLookTable` improves `full` mode from 3.8465 to 3.6189 mean MAE (all five improve; parent replay residual 0.0176–0.0276), confirming LookTable-after-exposure ordering. The `full` path is still far worse than compatibility (3.6189 vs 1.7202) and is not a production candidate.
+- **E7 (absolute WB probe):** applying the XMP As Shot Kelvin/tint as RapidRAW absolute `whiteBalance` worsens all five images (mean 1.7683→4.0782). Lightroom's displayed K/tint cannot be copied into RapidRAW's absolute WB model.
+- **E4/E5-primary/E6:** not run. E6 remains closed because the demosaic stop gate is not met (CatmullRom edge/flat MAE ≥1.5× on only 1 of 5 images; residual still above 1.0 MAE / 99% within-10).
 
 ## Sources
 
