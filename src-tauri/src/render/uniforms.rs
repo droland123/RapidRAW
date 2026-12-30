@@ -570,6 +570,8 @@ fn get_global_adjustments_from_json(
     } = render;
     let lightroom_compatibility =
         render.lightroom_compatibility && is_raw && base.camera_match.is_none();
+    let lightroom_acr3_tone =
+        (lightroom_compatibility && crate::decode::dcp::acr3_active()) as u32 as f32;
     let is_visible = |tool: &str| is_tool_active(js_adjustments, tool);
 
     let get_val = |tool: &str, key: &str, scale: f32, default: Option<f64>| -> f32 {
@@ -805,7 +807,11 @@ fn get_global_adjustments_from_json(
         lut_is_scene_referred,
         vignette_center_x: get_val("vignette", "vignetteCenterX", 1.0, Some(0.5)),
         vignette_center_y: get_val("vignette", "vignetteCenterY", 1.0, Some(0.5)),
-        lightroom_compatibility: if lightroom_compatibility { 1.0 } else { 0.0 },
+        lightroom_compatibility: if lightroom_compatibility {
+            if lightroom_acr3_tone > 0.5 { 2.0 } else { 1.0 }
+        } else {
+            0.0
+        },
 
         hdr_headroom: headroom.ratio(),
         output_peak: if headroom.is_hdr() {

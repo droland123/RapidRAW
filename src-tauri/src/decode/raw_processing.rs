@@ -9,7 +9,9 @@ use crate::decode::image_loader::{
 };
 use crate::decode::white_balance::WhiteBalance;
 use crate::metadata::exif_processing::read_exif;
-use crate::render::color_space::{GamutCompression, fit_gamut, gamut_limits, srgb_to_working};
+use crate::render::color_space::{
+    GamutCompression, PRO_PHOTO_RGB, WORKING, fit_gamut, gamut_limits, srgb_to_working,
+};
 use crate::render::geometry::apply_orientation;
 use crate::render::image_processing::smoothstep;
 use anyhow::{Result, anyhow};
@@ -208,6 +210,7 @@ struct CameraToWorking {
     matrix: [[f32; 4]; 3],
     compression: [Option<GamutCompression>; 3],
     dcp: Option<crate::decode::dcp::DcpProfile>,
+    capture_matrix: [[f32; 4]; 3],
 }
 
 impl CameraToWorking {
@@ -222,6 +225,7 @@ impl CameraToWorking {
             if let Some(prophoto) = profile.rt_camera_to_prophoto(&neutral) {
                 rt_primaries = (0..3).map(|column| prophoto.col(column).as_vec3().to_array()).collect();
             } else {
+                profile.set_neutral(&neutral);
                 color_matrix = profile.matrix_input.clone();
             }
         }
@@ -239,11 +243,39 @@ impl CameraToWorking {
         }
 
         let rt = dcp.as_ref().map(|profile| profile.rt_enabled()).unwrap_or(false);
+        let mut capture_matrix = matrix;
+        if let Some(work) = dcp.as_ref().and_then(|profile| profile.rt_working_matrix()) {
+            for row in 0..3 {
+                for column in 0..3 {
+                    capture_matrix[row][column] = (0..3)
+                        .map(|k| work.col(k)[row] as f32 * matrix[k][column])
+                        .sum();
+                }
+            }
+        }
         Some(Self {
             matrix,
             compression: if rt { [None; 3] } else { gamut_limits(&primaries).map(GamutCompression::new) },
             dcp,
+            capture_matrix,
         })
+    }
+
+    #[inline]
+    fn apply_dcp(&self, rgb: [f32; 3]) -> [f32; 3] {
+        let Some(dcp) = &self.dcp else {
+            return rgb;
+        };
+        if dcp.rt_enabled() {
+            let rgb = dcp.apply(rgb);
+            dcp.rt_to_working(rgb)
+        } else if dcp.applies_tables() {
+            let prophoto = (WORKING.to(PRO_PHOTO_RGB).as_mat3() * Vec3::from_array(rgb)).to_array();
+            let applied = dcp.apply(prophoto);
+            (PRO_PHOTO_RGB.to(WORKING).as_mat3() * Vec3::from_array(applied)).to_array()
+        } else {
+            rgb
+        }
     }
 
     #[inline]
@@ -252,21 +284,15 @@ impl CameraToWorking {
             .matrix
             .map(|row| row.iter().zip(camera).map(|(m, c)| m * c).sum::<f32>());
         let rgb = fit_gamut(rgb, &self.compression);
-        match &self.dcp {
-            Some(dcp) => {
-                let rgb = dcp.apply(rgb);
-                if dcp.rt_enabled() { dcp.rt_to_working(rgb) } else { rgb }
-            }
-            None => rgb,
-        }
+        self.apply_dcp(rgb)
     }
 
     fn apply_profile(&self, image: &mut image::Rgb32FImage) {
-        let Some(dcp) = &self.dcp else { return };
+        if self.dcp.is_none() {
+            return;
+        }
         for pixel in image.pixels_mut() {
-            let rgb = dcp.apply([pixel[0], pixel[1], pixel[2]]);
-            let rgb = if dcp.rt_enabled() { dcp.rt_to_working(rgb) } else { rgb };
-            *pixel = image::Rgb(rgb);
+            *pixel = image::Rgb(self.apply_dcp([pixel[0], pixel[1], pixel[2]]));
         }
     }
 
@@ -277,6 +303,10 @@ impl CameraToWorking {
             compression: self.compression,
             clamp_limit,
         }
+    }
+
+    fn capture_matrix(&self) -> [[f32; 3]; 3] {
+        self.capture_matrix.map(|row| [row[0], row[1], row[2]])
     }
 }
 
@@ -448,20 +478,22 @@ pub fn develop_raw_image(
 
     if let (Some(wb), Some(camera_to_working), 3) = (cfa_balance, &camera_to_working, channels) {
         let camera = camera_to_working.camera(wb, clamp_limit);
+        let capture_camera = camera_to_working.capture_matrix();
         let data = map_crop(data, width, channels, crop, |p| {
             std::array::from_fn(|c| p[c].max(0.0) * wb[c])
         });
         check_cancel()?;
         let capture = Capture {
             radius: None,
-            camera: Some(camera.matrix),
+            camera: Some(capture_camera),
         };
-        let image = develop::finish_rgb(
+        let mut image = develop::finish_rgb(
             &data,
             crop.d.w as u32,
             crop.d.h as u32,
             &finish(Some(camera), [0.0; 3]),
         );
+        camera_to_working.apply_profile(&mut image);
         return Ok(Developed {
             image: DynamicImage::ImageRgb32F(image),
             capture,
@@ -633,9 +665,7 @@ pub fn embedded_lens(file_bytes: &[u8]) -> Option<EmbeddedLens> {
             crop.d,
         ),
         orientation: metadata_orientation(decoder.as_ref(), &source).ok()?,
-        camera: CameraToWorking::new(&raw_image)?
-            .matrix
-            .map(|row| [row[0], row[1], row[2]]),
+        camera: CameraToWorking::new(&raw_image)?.capture_matrix(),
     })
 }
 

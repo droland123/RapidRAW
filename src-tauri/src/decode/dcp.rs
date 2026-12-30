@@ -1,21 +1,42 @@
-use crate::render::color_space::{PRO_PHOTO_RGB, SRGB, WORKING};
 use crate::render::agx::{hsv_to_rgb, rgb_to_hsv};
+use crate::render::color_space::{
+    PRO_PHOTO_RGB, SRGB, WHITE_D65, WORKING, chromatic_adaptation, chromaticity_to_xyz,
+};
 use glam::{DMat3, DVec3, Vec3};
+use std::sync::atomic::{AtomicBool, Ordering};
+
+static ACR3_APPLIED: AtomicBool = AtomicBool::new(false);
+
+pub fn acr3_active() -> bool {
+    if ACR3_APPLIED.load(Ordering::Relaxed) {
+        return true;
+    }
+    let mode = std::env::var("RAPIDRAW_DCP_MODE").unwrap_or_default();
+    mode == "acr"
+        && std::env::var("RAPIDRAW_DCP_PATH")
+            .ok()
+            .is_some_and(|path| std::fs::metadata(path).is_ok())
+}
 
 const TAG_COLOR_MATRIX_1: u32 = 50721;
 const TAG_COLOR_MATRIX_2: u32 = 50722;
 const TAG_ILLUMINANT_1: u32 = 50778;
 const TAG_ILLUMINANT_2: u32 = 50779;
 const TAG_HUE_SAT_DIMS: u32 = 50937;
-const TAG_HUE_SAT_DATA: u32 = 50939;
+const TAG_HUE_SAT_DATA_1: u32 = 50938;
+const TAG_HUE_SAT_DATA_2: u32 = 50939;
 const TAG_FORWARD_MATRIX_1: u32 = 50964;
 const TAG_FORWARD_MATRIX_2: u32 = 50965;
 const TAG_LOOK_DIMS: u32 = 50981;
 const TAG_LOOK_DATA: u32 = 50982;
+const TAG_HUE_SAT_ENCODING: u32 = 51107;
+const TAG_LOOK_ENCODING: u32 = 51108;
 
 pub struct DcpProfile {
     pub matrix_input: Vec<f32>,
-    hsm: Option<Table>,
+    hsm_1: Option<Table>,
+    hsm_2: Option<Table>,
+    hsm_mix: f64,
     look: Option<Table>,
     apply_tables: bool,
     apply_tone: bool,
@@ -73,6 +94,14 @@ impl Table {
     }
 
     fn apply(&self, rgb: Vec3) -> Vec3 {
+        self.apply_with(rgb, None)
+    }
+
+    fn apply_blend(&self, rgb: Vec3, other: &Table, mix: f64) -> Vec3 {
+        self.apply_with(rgb, Some((other, mix.clamp(0.0, 1.0) as f32)))
+    }
+
+    fn apply_with(&self, rgb: Vec3, other: Option<(&Table, f32)>) -> Vec3 {
         let rgb = Vec3::new(rgb.x.max(0.0), rgb.y.max(0.0), rgb.z.max(0.0));
         let hsv = rgb_to_hsv(rgb);
         let hue = hsv.x * 6.0;
@@ -83,7 +112,14 @@ impl Table {
         } else {
             value.min(1.0)
         };
-        let [sat_scale, val_scale, hue_shift] = self.lookup(hue, sat, encoded_value);
+        let mut color = self.lookup(hue, sat, encoded_value);
+        if let Some((other, mix)) = other {
+            let alternate = other.lookup(hue, sat, encoded_value);
+            for channel in 0..3 {
+                color[channel] = color[channel] * mix + alternate[channel] * (1.0 - mix);
+            }
+        }
+        let [sat_scale, val_scale, hue_shift] = color;
         let hue = (hue + hue_shift * 6.0 / 360.0) / 6.0;
         let sat = (sat * sat_scale).clamp(0.0, 1.0);
         let value = if self.srgb_value {
@@ -173,18 +209,35 @@ fn read_floats(bytes: &[u8], tag: &Tag) -> Option<Vec<f32>> {
     Some(slice.chunks_exact(4).map(|chunk| f32::from_le_bytes(chunk.try_into().unwrap())).collect())
 }
 
-fn read_table(bytes: &[u8], tags: &std::collections::HashMap<u32, Tag>, dims_tag: u32, data_tag: u32) -> Option<Table> {
+fn read_table(
+    bytes: &[u8],
+    tags: &std::collections::HashMap<u32, Tag>,
+    dims_tag: u32,
+    data_tag: u32,
+    srgb_value: bool,
+) -> Option<Table> {
     let dims = read_u32s(bytes, tags.get(&dims_tag)?)?;
     if dims.len() < 3 {
         return None;
     }
     let (hd, sd, vd) = (dims[0] as usize, dims[1] as usize, dims[2] as usize);
+    if hd == 0 || sd < 2 || vd == 0 {
+        return None;
+    }
+    let expected = hd.checked_mul(sd)?.checked_mul(vd)?.checked_mul(3)?;
     let data = read_floats(bytes, tags.get(&data_tag)?)?;
-    if data.len() != hd * sd * vd * 3 {
+    if data.len() != expected {
         return None;
     }
     let entries = data.chunks_exact(3).map(|cell| [cell[1], cell[2], cell[0]]).collect();
-    Some(Table { hd, sd, vd, entries, srgb_value: false })
+    Some(Table { hd, sd, vd, entries, srgb_value })
+}
+
+fn read_encoding(bytes: &[u8], tags: &std::collections::HashMap<u32, Tag>, tag: u32) -> bool {
+    tags.get(&tag)
+        .and_then(|tag| read_u32s(bytes, tag))
+        .and_then(|values| values.first().copied())
+        .is_some_and(|value| value != 0)
 }
 
 fn read_illuminant(bytes: &[u8], tag: Option<&Tag>) -> Option<u16> {
@@ -255,7 +308,7 @@ fn xy_temperature(white_xy: [f64; 2]) -> f64 {
         [250.0, 0.22511, 0.33439, -1.4512],
         [275.0, 0.23247, 0.33904, -1.7298],
         [300.0, 0.24010, 0.34308, -2.0637],
-        [325.0, 0.24702, 0.34655, -2.4681],
+        [325.0, 0.24792, 0.34655, -2.4681],
         [350.0, 0.25591, 0.34951, -2.9641],
         [375.0, 0.26400, 0.35200, -3.5814],
         [400.0, 0.27218, 0.35407, -4.3633],
@@ -304,24 +357,53 @@ fn mix_matrices(a: DMat3, b: DMat3, mix: f64) -> DMat3 {
 }
 
 fn make_temperature_mix(white_xy: [f64; 2], temp_1: f64, temp_2: f64) -> f64 {
-    let wbtemp = xy_temperature(white_xy);
-    if wbtemp <= temp_1 {
-        1.0
-    } else if wbtemp >= temp_2 {
-        0.0
-    } else {
-        let inv_t = 1.0 / wbtemp;
-        (inv_t - 1.0 / temp_2) / (1.0 / temp_1 - 1.0 / temp_2)
+    if (temp_1 - temp_2).abs() < 1.0e-6 {
+        return 0.5;
     }
+    let wbtemp = xy_temperature(white_xy);
+    if !wbtemp.is_finite() || wbtemp <= 0.0 {
+        return 0.5;
+    }
+    let inv_t = 1.0 / wbtemp;
+    let inv_1 = 1.0 / temp_1;
+    let inv_2 = 1.0 / temp_2;
+    ((inv_t - inv_2) / (inv_1 - inv_2)).clamp(0.0, 1.0)
 }
 
 impl DcpProfile {
     pub fn load() -> Option<Self> {
+        ACR3_APPLIED.store(false, Ordering::Relaxed);
         let path = std::env::var("RAPIDRAW_DCP_PATH").ok()?;
-        let bytes = std::fs::read(path).ok()?;
-        let tags = parse_tags(&bytes)?;
-        let matrix = read_rationals(&bytes, tags.get(&TAG_FORWARD_MATRIX_2)?)?;
+        let bytes = match std::fs::read(&path) {
+            Ok(bytes) => bytes,
+            Err(error) => {
+                log::error!("Failed to read DCP profile '{}': {}", path, error);
+                return None;
+            }
+        };
+        let tags = match parse_tags(&bytes) {
+            Some(tags) => tags,
+            None => {
+                log::error!("Failed to parse DCP profile '{}': malformed header or IFD", path);
+                return None;
+            }
+        };
+        let matrix = match tags
+            .get(&TAG_FORWARD_MATRIX_2)
+            .and_then(|tag| read_rationals(&bytes, tag))
+        {
+            Some(matrix) => matrix,
+            None => {
+                log::error!("DCP profile '{}' is missing a readable ForwardMatrix2 tag", path);
+                return None;
+            }
+        };
         if matrix.len() != 9 {
+            log::error!(
+                "DCP profile '{}' has a ForwardMatrix2 with {} entries; expected 9",
+                path,
+                matrix.len()
+            );
             return None;
         }
         let forward = DMat3::from_cols(
@@ -329,6 +411,11 @@ impl DcpProfile {
             DVec3::new(matrix[1], matrix[4], matrix[7]),
             DVec3::new(matrix[2], matrix[5], matrix[8]),
         );
+        let determinant = forward.determinant();
+        if !determinant.is_finite() || determinant.abs() < 1.0e-12 {
+            log::error!("DCP profile '{}' has a singular ForwardMatrix2", path);
+            return None;
+        }
         let inverse = forward.inverse();
         let mut matrix_input = Vec::with_capacity(9);
         for row in 0..3 {
@@ -354,10 +441,26 @@ impl DcpProfile {
         let mode = std::env::var("RAPIDRAW_DCP_MODE").unwrap_or_default();
         let apply_tables = !mode.is_empty() && mode != "matrix" && mode != "rtm";
         let apply_tone = mode == "acr";
-        Some(Self {
+        let hsm_encoding = read_encoding(&bytes, &tags, TAG_HUE_SAT_ENCODING);
+        let look_encoding = read_encoding(&bytes, &tags, TAG_LOOK_ENCODING);
+        let profile = Self {
             matrix_input,
-            hsm: read_table(&bytes, &tags, TAG_HUE_SAT_DIMS, TAG_HUE_SAT_DATA),
-            look: read_table(&bytes, &tags, TAG_LOOK_DIMS, TAG_LOOK_DATA),
+            hsm_1: read_table(
+                &bytes,
+                &tags,
+                TAG_HUE_SAT_DIMS,
+                TAG_HUE_SAT_DATA_1,
+                hsm_encoding,
+            ),
+            hsm_2: read_table(
+                &bytes,
+                &tags,
+                TAG_HUE_SAT_DIMS,
+                TAG_HUE_SAT_DATA_2,
+                hsm_encoding,
+            ),
+            hsm_mix: 0.5,
+            look: read_table(&bytes, &tags, TAG_LOOK_DIMS, TAG_LOOK_DATA, look_encoding),
             apply_tables,
             apply_tone,
             color_matrix_1,
@@ -367,7 +470,40 @@ impl DcpProfile {
             temperature_1,
             temperature_2,
             rt_work: None,
+        };
+        if apply_tone {
+            ACR3_APPLIED.store(true, Ordering::Relaxed);
+        }
+        Some(profile)
+    }
+
+    pub fn fingerprint() -> Option<String> {
+        let path = std::env::var("RAPIDRAW_DCP_PATH").ok()?;
+        let mode = std::env::var("RAPIDRAW_DCP_MODE").unwrap_or_default();
+        let stamp = std::fs::metadata(&path).ok().map(|metadata| {
+            let modified = metadata
+                .modified()
+                .ok()
+                .and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok())
+                .map_or(0, |duration| duration.as_nanos());
+            (metadata.len(), modified)
+        });
+        Some(match stamp {
+            Some((len, modified)) => format!("{mode}|{path}|{len}|{modified}"),
+            None => format!("{mode}|{path}|unreadable"),
         })
+    }
+
+    pub fn set_neutral(&mut self, neutral: &[f32; 4]) {
+        let neutral = DVec3::new(neutral[0] as f64, neutral[1] as f64, neutral[2] as f64);
+        let max = neutral.max_element();
+        if max <= 0.0 {
+            return;
+        }
+        let neutral = neutral / max;
+        if let Some(white_xy) = self.neutral_to_xy(neutral) {
+            self.hsm_mix = make_temperature_mix(white_xy, self.temperature_1, self.temperature_2);
+        }
     }
 
     fn find_xyz_to_camera(&self, white_xy: [f64; 2]) -> Option<DMat3> {
@@ -410,6 +546,7 @@ impl DcpProfile {
         let neutral = neutral / max;
         let white_xy = self.neutral_to_xy(neutral)?;
         let mix = make_temperature_mix(white_xy, self.temperature_1, self.temperature_2);
+        self.hsm_mix = mix;
         let color_matrix = match (self.color_matrix_1, self.color_matrix_2) {
             (Some(a), Some(b)) => mix_matrices(a, b, mix),
             (Some(a), None) => a,
@@ -448,10 +585,19 @@ impl DcpProfile {
         );
         let xyz_cam = xyz_srgb * cam_rgb.inverse();
         let xyz_prophoto = PRO_PHOTO_RGB.to_xyz();
+        let d65_to_d50 = chromatic_adaptation(
+            chromaticity_to_xyz(WHITE_D65),
+            chromaticity_to_xyz(PRO_PHOTO_RGB.white),
+        );
+        let xyz_cam_d50 = d65_to_d50 * xyz_cam;
         let gains = DMat3::from_diagonal(DVec3::new(1.0 / neutral.x, 1.0 / neutral.y, 1.0 / neutral.z));
-        let prophoto = xyz_prophoto.inverse() * xyz_cam * gains;
-        self.rt_work = Some(WORKING.to_xyz().inverse() * xyz_prophoto);
+        let prophoto = xyz_prophoto.inverse() * xyz_cam_d50 * gains;
+        self.rt_work = Some(PRO_PHOTO_RGB.to(WORKING));
         Some(prophoto)
+    }
+
+    pub fn rt_working_matrix(&self) -> Option<DMat3> {
+        self.rt_work
     }
 
     pub fn rt_to_working(&self, rgb: [f32; 3]) -> [f32; 3] {
@@ -468,13 +614,29 @@ impl DcpProfile {
         self.rt_work.is_some()
     }
 
+    pub fn applies_tables(&self) -> bool {
+        self.apply_tables
+    }
+
     pub fn apply(&self, rgb: [f32; 3]) -> [f32; 3] {
         if !self.apply_tables {
             return rgb;
         }
         let mut value = Vec3::from_array(rgb);
-        if let Some(hsm) = &self.hsm {
-            value = hsm.apply(value);
+        match (&self.hsm_1, &self.hsm_2) {
+            (Some(first), Some(second)) => {
+                if self.hsm_mix >= 1.0 {
+                    value = first.apply(value);
+                } else if self.hsm_mix <= 0.0 {
+                    value = second.apply(value);
+                } else {
+                    value = first.apply_blend(value, second, self.hsm_mix);
+                }
+            }
+            (Some(table), None) | (None, Some(table)) => {
+                value = table.apply(value);
+            }
+            (None, None) => {}
         }
         if let Some(look) = &self.look {
             value = look.apply(value);

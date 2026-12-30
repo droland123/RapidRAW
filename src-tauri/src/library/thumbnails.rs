@@ -59,10 +59,12 @@ pub fn thumbnail_render_key(settings: &AppSettings, is_raw: bool) -> String {
     let render = resolve_render_options(settings, is_raw);
     format!(
         "RenderOptions {{ tonemapper_override: {:?}, non_raw_tonemapper_override: {:?}, \
-         baseline: {:?} }}{:?}",
+         baseline: {:?}, lightroom_compatibility: {:?}, dcp: {:?} }}{:?}",
         render.tonemapper_override,
         render.non_raw_tonemapper_override,
         render.baseline,
+        render.lightroom_compatibility && is_raw,
+        crate::decode::dcp::DcpProfile::fingerprint(),
         settings.always_decode_raw_thumbnails
     )
 }
@@ -273,9 +275,12 @@ fn generate_thumbnail_data_with_metadata(
     let always_decode_raw = settings.always_decode_raw_thumbnails.unwrap_or(false);
     let thumbnail_size = settings.medium_thumbnail_resolution.unwrap_or(1280);
 
-    let plain = adjustments.is_null()
+    let compatibility_raw = is_raw && resolve_render_options(settings, is_raw).lightroom_compatibility;
+    let compatibility_gpu = compatibility_raw && gpu_context.is_some() && metadata.is_some();
+    let plain = (adjustments.is_null()
         || (crate::adjustments::develop_defaults::only_matches_camera(&source_path)
-            && is_default_adjustments(adjustments, &source_path));
+            && is_default_adjustments(adjustments, &source_path)))
+        && !compatibility_gpu;
     let untouched = || {
         plain
             || (crate::adjustments::develop_defaults::keeps_embedded_preview(&source_path)
@@ -285,6 +290,7 @@ fn generate_thumbnail_data_with_metadata(
     if is_raw
         && preloaded_image.is_none()
         && !always_decode_raw
+        && !compatibility_gpu
         && untouched()
         && let Some(preview) = try_load_embedded_raw_preview(&source_path, thumbnail_size)
     {

@@ -58,12 +58,12 @@ fn calculate_resize_target(
         ResizeMode::Height => false,
     };
 
-    let value = resize_opts.value;
+    let value = resize_opts.value.max(1);
     if fix_width {
-        let h = (value as f32 * (current_h as f32 / current_w as f32)).round() as u32;
+        let h = ((value as f32 * (current_h as f32 / current_w as f32)).round() as u32).max(1);
         (value, h)
     } else {
-        let w = (value as f32 * (current_w as f32 / current_h as f32)).round() as u32;
+        let w = ((value as f32 * (current_w as f32 / current_h as f32)).round() as u32).max(1);
         (w, value)
     }
 }
@@ -492,7 +492,11 @@ fn apply_export_geometry(
             let (target_w, target_h) = resize_target(src_w, src_h, export_settings.resize.as_ref());
             if target_w != src_w || target_h != src_h {
                 image = resize_unclamped(image, |image| {
-                    image.resize(target_w, target_h, imageops::FilterType::Lanczos3)
+                    image.resize_exact(
+                        target_w,
+                        target_h,
+                        imageops::FilterType::Lanczos3,
+                    )
                 });
             }
 

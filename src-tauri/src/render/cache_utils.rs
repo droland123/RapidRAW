@@ -425,6 +425,7 @@ type DecodeSettings = (
     Option<bool>,
     Option<bool>,
     Option<bool>,
+    Option<String>,
 );
 
 fn decode_settings(settings: &AppSettings) -> DecodeSettings {
@@ -435,6 +436,7 @@ fn decode_settings(settings: &AppSettings) -> DecodeSettings {
         settings.apply_preprocessing_to_non_raws,
         settings.use_apple_raw9,
         settings.remove_hot_pixels,
+        crate::decode::dcp::DcpProfile::fingerprint(),
     )
 }
 

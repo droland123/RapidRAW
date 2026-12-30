@@ -1741,7 +1741,7 @@ fn camera_transform(scene: vec3<f32>) -> vec3<f32> {
 
 fn lightroom_scene_shoulder(c: vec3<f32>) -> vec3<f32> {
     let start: f32 = 0.80;
-    let range: f32 = 0.18;
+    let range: f32 = 0.17;
     let excess = max(c - vec3<f32>(start), vec3<f32>(0.0));
     let rolled = vec3<f32>(start) + range * (vec3<f32>(1.0) - exp(-excess / range));
     return select(c, rolled, c > vec3<f32>(start));
@@ -1928,7 +1928,7 @@ fn lightroom_compat_extended_curve(val: f32, ch: u32) -> f32 {
     return lightroom_compat_apply_curve(inside, ch) + val - inside;
 }
 
-fn apply_lightroom_compatibility(color: vec3<f32>) -> vec3<f32> {
+fn apply_lightroom_compatibility_sdr(color: vec3<f32>) -> vec3<f32> {
     let display = clamp(color, vec3<f32>(0.0), vec3<f32>(adjustments.global.display_peak));
     let srgb = working_to_extended_srgb(srgb_to_linear(display));
     var r = lightroom_compat_extended_curve(srgb.r, 0u);
@@ -1940,6 +1940,15 @@ fn apply_lightroom_compatibility(color: vec3<f32>) -> vec3<f32> {
     g = clamp(g + highlight * (0.576 * (g - 1.0) + 2.366 * (luma - g)), 0.0, 1.0);
     b = clamp(b + highlight * (0.840 * (b - 1.0) + 1.124 * (luma - b)), 0.0, 1.0);
     return display_encode(extended_srgb_to_working(vec3<f32>(r, g, b)));
+}
+
+fn apply_lightroom_compatibility(color: vec3<f32>) -> vec3<f32> {
+    let gain = hdr_gain(color);
+    if (adjustments.global.hdr_headroom <= 1.0 || gain <= 1.0001) {
+        return apply_lightroom_compatibility_sdr(color);
+    }
+    let normalized = scale_display(color, 1.0 / gain);
+    return scale_display(apply_lightroom_compatibility_sdr(normalized), gain);
 }
 
 fn get_mask_influence(mask_index: u32, coords: vec2<u32>) -> f32 {
@@ -2294,7 +2303,7 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
 
     var final_rgb = apply_all_curves(base_srgb, CURVE_SRC_GLOBAL);
 
-    if (adjustments.global.lightroom_compatibility > 0.5) {
+    if (adjustments.global.lightroom_compatibility > 0.5 && adjustments.global.lightroom_compatibility < 1.5) {
         final_rgb = apply_lightroom_compatibility(final_rgb);
     }
 
