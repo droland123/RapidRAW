@@ -444,7 +444,7 @@ pub fn develop_raw_image(
         };
         let capture = Capture {
             radius,
-            camera: Some(camera.matrix),
+            camera: Some(camera_to_working.capture_matrix()),
         };
         camera_to_working.apply_profile(&mut image);
         return Ok(Developed {
