@@ -169,3 +169,28 @@ The blocker is partly a test-design error, not a fitting-loop failure.
 - Even with matched preprocessing, "100% match" defined as all three 8-bit channels equal at every one of 24 million pixels is not achievable across two independent raw engines unless RapidRAW implements the same demosaic, sharpening, colour-NR and Adobe profile algorithms as Lightroom/ACR. A corrected test should either (a) re-export Lightroom with `Sharpness = 0`, `ColorNoiseReduction = 0`, `LuminanceSmoothing = 0`, output sharpening off, and RapidRAW with `captureSharpening = 0`, `rawPreprocessingColorNr = 0`, to isolate colour/tone parity, and accept a tolerance-based match (e.g. max-channel difference ≤ N or ΔE), or (b) explicitly treat detail/NR/demosaic parity as a separate requirement and port/match those stages.
 
 Conclusion: the loop cannot close the remaining gap because the test compares different preprocessing stacks and uses an exact-equality criterion on a different raw renderer. Fix the baseline comparison before more optimization iterations.
+
+## 30 December — post-review retest
+
+The Lightroom detail-neutral exports (`Sharpness=0`, `ColorNoiseReduction=0`, `LuminanceSmoothing=0`) were verified byte-identical to the active `proof5_png/lr_neutral/clean` baseline, and RapidRAW was compared with `captureSharpening=0`, `rawPreprocessingColorNr=0`, and compatibility ON (`--resize-width 2000`, 8-bit PNG):
+
+| Test | Mean MAE | Mean exact | Within-10 |
+|---|---:|---:|---:|
+| Compatibility ON (current) | 1.8204 | 1.697% | 96.203% |
+| Compatibility OFF | 10.4392 | 0.426% | 38.148% |
+
+Per-image compatibility ON MAE: 03 `1.562`, 10 `1.715`, 15 `2.2743`, 16 `1.428`, 22 `2.1225`. The detail-neutral/clean-baseline comparison is now the active reference.
+
+Retesting the experimental raw-stage DCP modes after the Codex review fixes changed the ranking but did not beat the compatibility layer:
+
+| DCP mode | Before fixes | After fixes |
+|---|---:|---:|
+| `matrix` | 7.485 | 7.2804 |
+| `full` | 4.362 | 3.8465 |
+| `acr` | 31.775 | 31.7743 |
+| `rtm` | 6.306 | 6.0739 |
+| `rt` | 7.493 | 2.3661 |
+
+The `rt` path improved from 7.493 to 2.3661 following the D65→D50 and dual-HueSatMap fixes, but remains worse than compatibility ON (1.8204). `rt` with compatibility OFF is 10.3332, and forcing the AgX override is 5.9849, so the result is not caused by a tonemapper mismatch. One remaining RT capture-matrix path was fixed (`camera_to_working.capture_matrix()` used for `Capture.camera`); the change is committed as `b7be8250`.
+
+Global slider checks against the clean baseline (all applied uniformly to the five images) did not produce a robust improvement: one-variable changes regressed the mean (`saturation -8`: 2.2184, `temperature +2`: 1.8698, `whites -8`: 1.9085, `vibrance +3`: 1.9823), while a combined diagnostic candidate reached 1.6983 but made images 15 and 22 worse, so it is not promoted. Per-image optimizer passes still reach roughly 0.94–2.00 MAE but remain image-dependent and are diagnostic only.
