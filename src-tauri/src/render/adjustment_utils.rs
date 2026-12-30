@@ -7,7 +7,7 @@ use crate::app::state::AppState;
 use crate::decode::as_shot::AsShot;
 use crate::decode::camera_match::CameraMatch;
 use crate::render::geometry::{Crop, IntoCowImage, apply_coarse_rotation, apply_flip, crop_rect};
-use crate::render::options::RenderOptions;
+use crate::render::options::{LIGHTROOM_COMPATIBILITY_EXPOSURE, RenderOptions};
 use serde_json::{Value, json};
 use std::sync::OnceLock;
 
@@ -316,6 +316,12 @@ pub fn base_look(
         }
         None => 0.0,
     };
+    let exposure = exposure
+        + if render.lightroom_compatibility && is_raw && camera_match.is_none() {
+            LIGHTROOM_COMPATIBILITY_EXPOSURE
+        } else {
+            0.0
+        };
     BaseLook {
         agx,
         exposure,

@@ -2816,6 +2816,8 @@
         "baselineExposureAmount": "Mức phơi sáng nền",
         "baselineExposureAmountDesc": "Mức sáng cộng thêm cho tệp RAW. darktable dùng +0.7 EV.",
         "baselineExposureDesc": "Làm sáng tệp RAW một mức cố định, hoặc theo thẻ DNG BaselineExposure nếu có.",
+        "lightroomCompatibility": "Lightroom compatibility layer",
+        "lightroomCompatibilityDesc": "Uses emulated Lightroom baseline exposure and tone rendering instead of RapidRAW's default rendering settings.",
         "captureSharpening": "Làm nét đầu vào",
         "captureSharpeningDesc": "Khôi phục chi tiết nhỏ bị mất do ống kính, cảm biến và bước khử khảm trong tệp RAW.",
         "colorNr": "Giảm nhiễu màu cơ bản",

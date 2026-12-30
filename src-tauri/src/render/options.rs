@@ -23,15 +23,20 @@ pub struct RenderOptions {
     pub tonemapper_override: Option<u32>,
     pub non_raw_tonemapper_override: Option<u32>,
     pub baseline: BaselineOptions,
+    pub lightroom_compatibility: bool,
     pub output_space: OutputColorSpace,
     pub headroom: Headroom,
 }
+
+pub const LIGHTROOM_COMPATIBILITY_EXPOSURE: f32 = 0.275;
+pub const LIGHTROOM_COMPATIBILITY_VIBRANCE: f32 = -0.05;
 
 pub fn resolve_render_options(settings: &AppSettings, is_raw: bool) -> RenderOptions {
     RenderOptions {
         tonemapper_override: resolve_tonemapper_override(settings, is_raw),
         non_raw_tonemapper_override: resolve_tonemapper_override(settings, false),
         baseline: BaselineOptions::from_settings(settings),
+        lightroom_compatibility: settings.lightroom_compatibility,
         output_space: OutputColorSpace::default(),
         headroom: Headroom::SDR,
     }

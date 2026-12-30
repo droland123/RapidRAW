@@ -2839,6 +2839,8 @@
         "baselineExposureAmount": "Temel Miktar",
         "baselineExposureAmountDesc": "RAW dosyalarına eklenen pozlama. darktable +0,7 EV kullanır.",
         "baselineExposureDesc": "RAW dosyalarını sabit bir miktarda veya varsa DNG BaselineExposure etiketine göre aydınlatır.",
+        "lightroomCompatibility": "Lightroom compatibility layer",
+        "lightroomCompatibilityDesc": "Uses emulated Lightroom baseline exposure and tone rendering instead of RapidRAW's default rendering settings.",
         "captureSharpening": "Yakalama Keskinleştirme",
         "captureSharpeningDesc": "RAW dosyalarında lens, sensör ve demozaikleme nedeniyle kaybolan ince ayrıntıları geri kazandırır.",
         "colorNr": "Temel Renk Gürültüsü Azaltma",

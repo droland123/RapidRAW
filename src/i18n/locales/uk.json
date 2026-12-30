@@ -3031,6 +3031,8 @@
         "baselineExposureAmount": "Базова величина",
         "baselineExposureAmountDesc": "Експозиція, що додається до RAW-файлів. darktable використовує +0,7 EV.",
         "baselineExposureDesc": "Освітлює RAW-файли на фіксовану величину або, якщо є тег DNG BaselineExposure, на його значення.",
+        "lightroomCompatibility": "Lightroom compatibility layer",
+        "lightroomCompatibilityDesc": "Uses emulated Lightroom baseline exposure and tone rendering instead of RapidRAW's default rendering settings.",
         "captureSharpening": "Різкість захоплення",
         "captureSharpeningDesc": "Відновлює дрібні деталі в RAW-файлах, втрачені через об'єктив, матрицю та демозаїку.",
         "colorNr": "Базове зменшення колірного шуму",

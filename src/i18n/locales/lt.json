@@ -3031,6 +3031,8 @@
         "baselineExposureAmount": "Bazinė reikšmė",
         "baselineExposureAmountDesc": "RAW failams pridedama ekspozicija. „darktable“ naudoja +0.7 EV.",
         "baselineExposureDesc": "Pašviesina RAW failus fiksuota reikšme arba, jei yra, DNG BaselineExposure žymos reikšme.",
+        "lightroomCompatibility": "Lightroom compatibility layer",
+        "lightroomCompatibilityDesc": "Uses emulated Lightroom baseline exposure and tone rendering instead of RapidRAW's default rendering settings.",
         "captureSharpening": "Fiksavimo ryškinimas",
         "captureSharpeningDesc": "Atkuria smulkias detales, prarastas dėl objektyvo, jutiklio ir demozaikos RAW failuose.",
         "colorNr": "Bazinis spalvinio triukšmo slopinimas",

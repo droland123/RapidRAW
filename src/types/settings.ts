@@ -164,6 +164,7 @@ export interface AppSettings {
   speedEditAdjustments?: string[];
   enableBaselineExposure?: boolean;
   baselineExposure?: number;
+  lightroomCompatibility?: boolean;
   compensateHighlightPreservation?: boolean;
   hdrDisplay?: boolean;
   gainMapMode?: 'auto' | 'never';

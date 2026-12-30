@@ -2816,6 +2816,8 @@
         "baselineExposureAmount": "ベース量",
         "baselineExposureAmountDesc": "RAWファイルに加える露出量です。darktableは+0.7 EVを使用します。",
         "baselineExposureDesc": "RAWファイルを一定量明るくします。DNGのBaselineExposureタグがある場合はその値を使います。",
+        "lightroomCompatibility": "Lightroom compatibility layer",
+        "lightroomCompatibilityDesc": "Uses emulated Lightroom baseline exposure and tone rendering instead of RapidRAW's default rendering settings.",
         "captureSharpening": "キャプチャーシャープニング",
         "captureSharpeningDesc": "RAWファイルで、レンズ、センサー、デモザイクによって失われた細部を復元します。",
         "colorNr": "カラーノイズ低減 (基本)",

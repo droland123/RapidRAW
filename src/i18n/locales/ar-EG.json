@@ -3223,6 +3223,8 @@
         "baselineExposureAmount": "المقدار الأساسي",
         "baselineExposureAmountDesc": "التعريض المضاف إلى ملفات RAW. يستخدم darktable قيمة +0.7 EV.",
         "baselineExposureDesc": "يُنير ملفات RAW بمقدار ثابت، أو بقيمة الحقل DNG BaselineExposure عند وجوده.",
+        "lightroomCompatibility": "Lightroom compatibility layer",
+        "lightroomCompatibilityDesc": "Uses emulated Lightroom baseline exposure and tone rendering instead of RapidRAW's default rendering settings.",
         "captureSharpening": "زيادة حدة الالتقاط",
         "captureSharpeningDesc": "يستعيد التفاصيل الدقيقة التي تفقدها ملفات RAW بسبب العدسة والمستشعر وعملية إزالة الفسيفساء (Demosaicing).",
         "colorNr": "تقليل التشويش اللوني الأساسي",

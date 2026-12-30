@@ -99,7 +99,7 @@ struct GlobalAdjustments {
     lut_is_scene_referred: u32,
     vignette_center_x: f32,
     vignette_center_y: f32,
-    _pad_lut5: f32,
+    lightroom_compatibility: f32,
 
     hdr_headroom: f32,
     output_peak: f32,
@@ -224,6 +224,63 @@ const HSL_RANGES: array<HslRange, 8> = array<HslRange, 8>(
     HslRange(225.0, 60.0),
     HslRange(280.0, 55.0),
     HslRange(330.0, 50.0)
+);
+
+const LIGHTROOM_COMPAT_RED: array<vec2<f32>, 16> = array<vec2<f32>, 16>(
+    vec2<f32>(0.0, 0.0),
+    vec2<f32>(16.0, 11.91),
+    vec2<f32>(24.0, 19.21),
+    vec2<f32>(32.0, 26.9),
+    vec2<f32>(48.0, 44.23),
+    vec2<f32>(64.0, 61.32),
+    vec2<f32>(80.0, 78.26),
+    vec2<f32>(96.0, 94.78),
+    vec2<f32>(112.0, 111.38),
+    vec2<f32>(128.0, 128.26),
+    vec2<f32>(144.0, 144.9),
+    vec2<f32>(160.0, 160.52),
+    vec2<f32>(192.0, 190.19),
+    vec2<f32>(224.0, 217.87),
+    vec2<f32>(240.0, 230.53),
+    vec2<f32>(255.0, 255.0)
+);
+
+const LIGHTROOM_COMPAT_GREEN: array<vec2<f32>, 16> = array<vec2<f32>, 16>(
+    vec2<f32>(0.0, 0.0),
+    vec2<f32>(16.0, 11.59),
+    vec2<f32>(24.0, 19.51),
+    vec2<f32>(32.0, 27.88),
+    vec2<f32>(48.0, 45.72),
+    vec2<f32>(64.0, 63.44),
+    vec2<f32>(80.0, 80.38),
+    vec2<f32>(96.0, 96.98),
+    vec2<f32>(112.0, 113.65),
+    vec2<f32>(128.0, 130.5),
+    vec2<f32>(144.0, 146.33),
+    vec2<f32>(160.0, 161.27),
+    vec2<f32>(192.0, 187.15),
+    vec2<f32>(224.0, 207.89),
+    vec2<f32>(240.0, 218.74),
+    vec2<f32>(255.0, 255.0)
+);
+
+const LIGHTROOM_COMPAT_BLUE: array<vec2<f32>, 16> = array<vec2<f32>, 16>(
+    vec2<f32>(0.0, 0.0),
+    vec2<f32>(16.0, 11.35),
+    vec2<f32>(24.0, 18.4),
+    vec2<f32>(32.0, 27.68),
+    vec2<f32>(48.0, 46.23),
+    vec2<f32>(64.0, 63.92),
+    vec2<f32>(80.0, 82.36),
+    vec2<f32>(96.0, 99.53),
+    vec2<f32>(112.0, 115.98),
+    vec2<f32>(128.0, 131.42),
+    vec2<f32>(144.0, 146.86),
+    vec2<f32>(160.0, 161.89),
+    vec2<f32>(192.0, 189.21),
+    vec2<f32>(224.0, 211.02),
+    vec2<f32>(240.0, 221.93),
+    vec2<f32>(255.0, 255.0)
 );
 
 @group(0) @binding(0) var input_texture: texture_2d<f32>;
@@ -1793,6 +1850,81 @@ fn apply_all_curves(color: vec3<f32>, src: u32) -> vec3<f32> {
     return display_encode(extended_srgb_to_working(vec3<f32>(r, g, b)));
 }
 
+fn lightroom_compat_curve_point(ch: u32, i: u32) -> vec2<f32> {
+    if (ch == 0u) {
+        return LIGHTROOM_COMPAT_RED[i];
+    }
+    if (ch == 1u) {
+        return LIGHTROOM_COMPAT_GREEN[i];
+    }
+    return LIGHTROOM_COMPAT_BLUE[i];
+}
+
+fn lightroom_compat_apply_curve(val: f32, ch: u32) -> f32 {
+    let x = val * 255.0;
+    let first = lightroom_compat_curve_point(ch, 0u);
+    if (x <= first.x) {
+        return first.y / 255.0;
+    }
+    let last = lightroom_compat_curve_point(ch, 15u);
+    if (x >= last.x) {
+        return last.y / 255.0;
+    }
+    for (var i = 0u; i < 15u; i = i + 1u) {
+        let p2 = lightroom_compat_curve_point(ch, i + 1u);
+        if (x <= p2.x) {
+            let p1 = lightroom_compat_curve_point(ch, i);
+            let p0 = lightroom_compat_curve_point(ch, select(i - 1u, 0u, i == 0u));
+            let p3 = lightroom_compat_curve_point(ch, min(15u, i + 2u));
+            let delta_before = (p1.y - p0.y) / max(0.001, p1.x - p0.x);
+            let delta_current = (p2.y - p1.y) / max(0.001, p2.x - p1.x);
+            let delta_after = (p3.y - p2.y) / max(0.001, p3.x - p2.x);
+            var tangent_at_p1: f32;
+            var tangent_at_p2: f32;
+            if (i == 0u) {
+                tangent_at_p1 = delta_current;
+            } else if (delta_before * delta_current <= 0.0) {
+                tangent_at_p1 = 0.0;
+            } else {
+                tangent_at_p1 = (delta_before + delta_current) / 2.0;
+            }
+            if (i + 1u == 15u) {
+                tangent_at_p2 = delta_current;
+            } else if (delta_current * delta_after <= 0.0) {
+                tangent_at_p2 = 0.0;
+            } else {
+                tangent_at_p2 = (delta_current + delta_after) / 2.0;
+            }
+            if (delta_current != 0.0) {
+                let alpha = tangent_at_p1 / delta_current;
+                let beta = tangent_at_p2 / delta_current;
+                if (alpha * alpha + beta * beta > 9.0) {
+                    let tau = 3.0 / sqrt(alpha * alpha + beta * beta);
+                    tangent_at_p1 = tangent_at_p1 * tau;
+                    tangent_at_p2 = tangent_at_p2 * tau;
+                }
+            }
+            let result_y = interpolate_cubic_hermite(x, Point(p1.x, p1.y, 0.0, 0.0), Point(p2.x, p2.y, 0.0, 0.0), tangent_at_p1, tangent_at_p2);
+            return clamp(result_y / 255.0, 0.0, 1.0);
+        }
+    }
+    return last.y / 255.0;
+}
+
+fn lightroom_compat_extended_curve(val: f32, ch: u32) -> f32 {
+    let inside = clamp(val, 0.0, 1.0);
+    return lightroom_compat_apply_curve(inside, ch) + val - inside;
+}
+
+fn apply_lightroom_compatibility(color: vec3<f32>) -> vec3<f32> {
+    let display = clamp(color, vec3<f32>(0.0), vec3<f32>(adjustments.global.display_peak));
+    let srgb = working_to_extended_srgb(srgb_to_linear(display));
+    let r = lightroom_compat_extended_curve(srgb.r, 0u);
+    let g = lightroom_compat_extended_curve(srgb.g, 1u);
+    let b = lightroom_compat_extended_curve(srgb.b, 2u);
+    return display_encode(extended_srgb_to_working(vec3<f32>(r, g, b)));
+}
+
 fn get_mask_influence(mask_index: u32, coords: vec2<u32>) -> f32 {
     return textureLoad(mask_textures, vec2<i32>(coords), i32(mask_index), 0).r;
 }
@@ -2144,6 +2276,10 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
     base_srgb = apply_filmic_exposure(base_srgb, t_brightness);
 
     var final_rgb = apply_all_curves(base_srgb, CURVE_SRC_GLOBAL);
+
+    if (adjustments.global.lightroom_compatibility > 0.5) {
+        final_rgb = apply_lightroom_compatibility(final_rgb);
+    }
 
     for (var i = 0u; has_feature(F_MASKS) && i < adjustments.mask_count; i = i + 1u) {
         let influence = get_mask_influence(i, absolute_coord);

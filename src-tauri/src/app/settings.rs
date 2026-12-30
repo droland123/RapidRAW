@@ -795,6 +795,8 @@ pub struct AppSettings {
     pub enable_baseline_exposure: bool,
     #[serde(default = "default_baseline_exposure")]
     pub baseline_exposure: f32,
+    #[serde(default)]
+    pub lightroom_compatibility: bool,
     #[serde(default = "default_compensate_highlight_preservation")]
     pub compensate_highlight_preservation: bool,
     #[serde(default)]
@@ -1074,6 +1076,7 @@ impl Default for AppSettings {
             export_memory_limit: None,
             enable_baseline_exposure: default_enable_baseline_exposure(),
             baseline_exposure: default_baseline_exposure(),
+            lightroom_compatibility: false,
             compensate_highlight_preservation: default_compensate_highlight_preservation(),
             hdr_display: false,
             gain_map_mode: GainMapMode::default(),

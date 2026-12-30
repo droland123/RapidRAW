@@ -2816,6 +2816,8 @@
         "baselineExposureAmount": "기본량",
         "baselineExposureAmountDesc": "RAW 파일에 더하는 노출입니다. darktable은 +0.7 EV를 사용합니다.",
         "baselineExposureDesc": "RAW 파일을 일정량 밝힙니다. DNG BaselineExposure 태그가 있으면 그 값을 사용합니다.",
+        "lightroomCompatibility": "Lightroom compatibility layer",
+        "lightroomCompatibilityDesc": "Uses emulated Lightroom baseline exposure and tone rendering instead of RapidRAW's default rendering settings.",
         "captureSharpening": "캡처 샤프닝",
         "captureSharpeningDesc": "RAW 파일에서 렌즈, 센서, 디모자이킹으로 손실된 미세한 디테일을 복원합니다.",
         "colorNr": "기본 색상 노이즈 감소",

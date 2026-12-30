@@ -2816,6 +2816,8 @@
         "baselineExposureAmount": "基礎量",
         "baselineExposureAmountDesc": "加到 RAW 檔案的曝光量。darktable 使用 +0.7 EV。",
         "baselineExposureDesc": "將 RAW 檔案提亮一個固定值；如有 DNG BaselineExposure 標籤，則使用該標籤的值。",
+        "lightroomCompatibility": "Lightroom compatibility layer",
+        "lightroomCompatibilityDesc": "Uses emulated Lightroom baseline exposure and tone rendering instead of RapidRAW's default rendering settings.",
         "captureSharpening": "擷取銳化",
         "captureSharpeningDesc": "還原 RAW 檔案中因鏡頭、感光元件與去馬賽克而損失的細節。",
         "colorNr": "基礎顏色降噪",

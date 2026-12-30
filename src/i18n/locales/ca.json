@@ -2935,6 +2935,8 @@
         "baselineExposureAmount": "Quantitat base",
         "baselineExposureAmountDesc": "Exposició afegida als fitxers RAW. darktable utilitza +0,7 EV.",
         "baselineExposureDesc": "Aclareix els fitxers RAW en una quantitat fixa, o segons l'etiqueta DNG BaselineExposure si n'hi ha.",
+        "lightroomCompatibility": "Lightroom compatibility layer",
+        "lightroomCompatibilityDesc": "Uses emulated Lightroom baseline exposure and tone rendering instead of RapidRAW's default rendering settings.",
         "captureSharpening": "Enfocament de captura",
         "captureSharpeningDesc": "Recupera el detall fi perdut per l'objectiu, el sensor i el demosaicat als fitxers RAW.",
         "colorNr": "Reducció de soroll de color base",

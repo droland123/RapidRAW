@@ -2839,6 +2839,8 @@
         "baselineExposureAmount": "Baseline Amount",
         "baselineExposureAmountDesc": "Exposure added to RAW files. darktable uses +0.7 EV.",
         "baselineExposureDesc": "Brightens RAW files by a fixed amount, or by the DNG BaselineExposure tag when present.",
+        "lightroomCompatibility": "Lightroom compatibility layer",
+        "lightroomCompatibilityDesc": "Uses emulated Lightroom baseline exposure and tone rendering instead of RapidRAW's default rendering settings.",
         "captureSharpening": "Capture Sharpening",
         "captureSharpeningDesc": "Restores fine detail lost to the lens, sensor and demosaicing in RAW files.",
         "colorNr": "Base Color Noise Reduction",

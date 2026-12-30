@@ -763,6 +763,7 @@ export default function SettingsPanel({
     mediumThumbnailResolution: appSettings?.mediumThumbnailResolution || 1280,
     rawHighlightCompression: appSettings?.rawHighlightCompression ?? 2.5,
     baselineExposure: appSettings?.baselineExposure ?? DEFAULT_BASELINE_EXPOSURE,
+    lightroomCompatibility: appSettings?.lightroomCompatibility ?? false,
     processingBackend: appSettings?.processingBackend || 'auto',
     linuxGpuOptimization: appSettings?.linuxGpuOptimization ?? false,
     highResZoomMultiplier: appSettings?.highResZoomMultiplier || 1.0,
@@ -896,6 +897,7 @@ export default function SettingsPanel({
       mediumThumbnailResolution: appSettings?.mediumThumbnailResolution || 1280,
       rawHighlightCompression: appSettings?.rawHighlightCompression ?? 2.5,
       baselineExposure: appSettings?.baselineExposure ?? DEFAULT_BASELINE_EXPOSURE,
+      lightroomCompatibility: appSettings?.lightroomCompatibility ?? false,
       processingBackend: appSettings?.processingBackend || 'auto',
       linuxGpuOptimization: appSettings?.linuxGpuOptimization ?? false,
       highResZoomMultiplier: appSettings?.highResZoomMultiplier || 1.0,
@@ -935,7 +937,8 @@ export default function SettingsPanel({
         key === 'captureSharpening' ||
         key === 'applyPreprocessingToNonRaws' ||
         key === 'useAppleRaw9' ||
-        key === 'removeHotPixels'
+        key === 'removeHotPixels' ||
+        key === 'lightroomCompatibility'
       ) {
         await invoke('clear_image_caches');
       }
@@ -2243,6 +2246,18 @@ export default function SettingsPanel({
                           />
                         </SettingItem>
                       )}
+
+                      <SettingItem
+                        inline
+                        label={t('settings.processing.preprocessing.lightroomCompatibility')}
+                        description={t('settings.processing.preprocessing.lightroomCompatibilityDesc')}
+                      >
+                        <Switch
+                          checked={processingSettings.lightroomCompatibility}
+                          id="lightroom-compatibility-toggle"
+                          onChange={(checked) => handleProcessingSettingChange('lightroomCompatibility', checked)}
+                        />
+                      </SettingItem>
 
                       <div className="space-y-5">
                         <SettingItem

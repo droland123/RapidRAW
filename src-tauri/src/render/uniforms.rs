@@ -6,7 +6,7 @@ use crate::render::adjustment_utils::{BaseLook, base_look, is_tool_active};
 use crate::render::color_space::{
     OutputTransform, TransferCurve, compression_uniform, srgb_decode, working_to_srgb,
 };
-use crate::render::options::RenderOptions;
+use crate::render::options::{LIGHTROOM_COMPATIBILITY_VIBRANCE, RenderOptions};
 use bytemuck::{Pod, Zeroable};
 use glam::{Mat3, Vec2, Vec3};
 use serde::{Deserialize, Serialize};
@@ -158,7 +158,7 @@ pub struct GlobalAdjustments {
     pub lut_is_scene_referred: u32,
     pub vignette_center_x: f32,
     pub vignette_center_y: f32,
-    _pad_lut5: f32,
+    pub lightroom_compatibility: f32,
 
     pub hdr_headroom: f32,
     pub output_peak: f32,
@@ -568,6 +568,8 @@ fn get_global_adjustments_from_json(
         headroom,
         ..
     } = render;
+    let lightroom_compatibility =
+        render.lightroom_compatibility && is_raw && base.camera_match.is_none();
     let is_visible = |tool: &str| is_tool_active(js_adjustments, tool);
 
     let get_val = |tool: &str, key: &str, scale: f32, default: Option<f64>| -> f32 {
@@ -713,6 +715,11 @@ fn get_global_adjustments_from_json(
             0.0
         } else {
             get_val("colorPresence", "vibrance", SCALES.vibrance, None)
+                + if lightroom_compatibility {
+                    LIGHTROOM_COMPATIBILITY_VIBRANCE
+                } else {
+                    0.0
+                }
         },
         hue: if is_monochrome {
             0.0
@@ -798,7 +805,7 @@ fn get_global_adjustments_from_json(
         lut_is_scene_referred,
         vignette_center_x: get_val("vignette", "vignetteCenterX", 1.0, Some(0.5)),
         vignette_center_y: get_val("vignette", "vignetteCenterY", 1.0, Some(0.5)),
-        _pad_lut5: 0.0,
+        lightroom_compatibility: if lightroom_compatibility { 1.0 } else { 0.0 },
 
         hdr_headroom: headroom.ratio(),
         output_peak: if headroom.is_hdr() {
