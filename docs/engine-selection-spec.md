@@ -258,7 +258,44 @@ Phase 6 — UI and release: expose engine selection in settings in the existing 
 - Review page works on desktop and phone-sized viewport; votes and approvals survive reload; export reproduces state.
 - Licences are recorded for every engine; no C/C++ dependency enters the shipping app without an explicit decision.
 
-## 9. Open items
+## 9. Default change table
+
+| Stage | Current default | Candidate | Evidence | Status |
+| --- | --- | --- | --- | --- |
+| Decoder | rawler | rawler | single path; no comparison | unchanged |
+| Demosaic (Bayer) | RapidRAW custom RCD-style | rawler engines, then librtprocess if needed | none yet | pending harness |
+| Demosaic (X-Trans) | RapidRAW custom Markesteijn-style | rawler Markesteijn/VNG, librtprocess | none yet | pending harness |
+| Highlight recovery | current path | candidates TBD after wiring | `rawHighlightCompression` was a no-op | pending hook |
+| Raw colour NR | `rawPreprocessingColorNr` 0.5 | 0.25 | knee on five images; chroma noise 6.07->1.66 | owner review required |
+| Input colour / DCP | compatibility / existing mode | `rt` | best raw-stage mode on five images (2.3661 vs 3.8465 full) | owner review required |
+| Camera match | off | off | on was worse on all five | review confirms off |
+| Lens correction | depends on profile | TCA on; distortion/vignette profile-only | TCA improved all five; full auto worsened | owner review required |
+| Base tone mapping | AgX for raw | basic | basic better on all five vs the neutral reference | owner review required |
+| Capture sharpening | fixed 100 | adaptive policy | detail +1.9–6.9% vs flat noise +2.0–12.8% at 100 | owner review required |
+| Export resize | Lanczos3 | CatmullRom | 1.7683 -> 1.7202 mean on five; all improve | promotion on hold |
+| Review approval | none | `data/review.json` | pairwise votes + decisions | live pilot |
+
+## 10. File-level change map
+
+New or extended files for the engine work:
+
+- `src-tauri/src/decode/engine.rs` (new): `EngineId`, capabilities, registry, policy resolution and provenance types.
+- `src-tauri/src/decode/demosaic.rs` and `src-tauri/src/decode/demosaic/`: register the current Bayer and X-Trans engines; add adapters for rawler engines. Keep GPU and CPU implementations behind the same id.
+- `src-tauri/src/decode/raw_processing.rs`: resolve the policy from settings/metadata; select engines; carry provenance; remove the unused `_highlight_compression` parameter or wire it to the recovery engine.
+- `src-tauri/src/decode/image_loader.rs`: pass the selected NR amount and engine policy into `develop_raw_image`; keep cache keys engine-aware.
+- `src-tauri/src/decode/develop.rs`: route raw-domain NR through its engine interface; keep current behavior as the baseline engine.
+- `src-tauri/src/render/adjustment_utils.rs`: select base tone mapping from the policy; basic is the candidate default.
+- `src-tauri/src/adjustments/capture_sharpening.rs`: add adaptive policy inputs and amount resolution while preserving manual override.
+- `src-tauri/src/render/cache_utils.rs` and `src-tauri/src/render/options.rs`: include engine ids/versions in render/thumbnail cache keys.
+- `src-tauri/src/export/geometry.rs`: CatmullRom candidate for global export resize after promotion checks.
+- `src-tauri/src/app/settings.rs`: add the `engine_selection` settings object, defaults and validation; preserve the exact Lightroom compatibility toggle label elsewhere.
+- Frontend settings: expose per-stage override only after policy validation; first ship internal/default selection, then the advanced panel. All new strings require locale updates.
+
+Review-app files (already present): `server.py`, `public/index.html`, `public/style.css`, `public/app.js`, `build_review_data.py`, `manifest.json`, `images/`, `data/review.json`, `SPEC.md`, `REPORT.md`, `README.md`.
+
+Rust unit/integration tests are not added by hand in this repository per `AGENTS.md`; verification uses headless CLI exports, byte checks, metric harnesses and this review page.
+
+## 11. Open items
 
 - Acquire sample RAWs for the six-camera panel; raw.pixls.us was unreachable from the Studio network. Use review-site samples or user-supplied files.
 - Confirm a true Bayer RAW sample for iPhone 17 Pro (ProRAW is already demosaiced).
